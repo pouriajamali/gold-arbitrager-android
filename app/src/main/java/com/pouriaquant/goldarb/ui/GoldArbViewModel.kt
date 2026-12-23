@@ -58,7 +58,7 @@ data class GoldArbUiState(
     val accountMessage: String? = null,
 )
 
-class GoldArbViewModel(
+class GoldArbViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: MarketRepository = PublicFeedMarketRepository(),
 ) : AndroidViewModel(application) {

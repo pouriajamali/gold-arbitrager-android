@@ -168,17 +168,6 @@ private data class KpiPosition(
 
 private data class KpiMetric(val label: String, val value: String, val note: String, val positive: Boolean = false, val warning: Boolean = false)
 
-private data class DisplayTrade(
-    val id: String,
-    val signalId: String,
-    val venueId: String,
-    val side: String,
-    val quantity: Double,
-    val unit: String,
-    val totalToman: Double,
-    val occurredAt: String,
-)
-
 private data class VenuePriceItem(
     val id: String,
     val name: String,
@@ -376,8 +365,8 @@ private fun FundPairsPage(report: FundPairReport?, padding: PaddingValues, thres
                             "insufficient-five-level-depth" -> "عمق سفارش برای ۵۰ میلیون تومان کافی نیست"
                             else -> "دادهٔ مقایسه یا دفتر سفارش معتبر نیست"
                         }
-                        Text(if (!current) "دادهٔ تازه برای این جفت در دسترس نیست" else if (observation?.status == "blocked") reason else if ((observation?.screenPct ?: 0.0) > 0.0) "اختلاف نسبی پس از کارمزد: ${String.format(Locale.US, "%.4f", observation.screenPct)}٪ · فروش ${observation.sellFund}، خرید ${observation.buyFund}" else "اختلاف مثبت پس از کارمزد دیده نشد")
-                        if (current && observation?.status == "observed" && (observation.screenPct ?: 0.0) > 0 && (observation.screenPct ?: 0.0) < thresholdRate * 100) Text("کمتر از آستانه پژوهشی سرور", color = Caution)
+                        Text(if (!current) "دادهٔ تازه برای این جفت در دسترس نیست" else if (observation.status == "blocked") reason else if ((observation.screenPct ?: 0.0) > 0.0) "اختلاف نسبی پس از کارمزد: ${String.format(Locale.US, "%.4f", observation.screenPct)}٪ · فروش ${observation.sellFund}، خرید ${observation.buyFund}" else "اختلاف مثبت پس از کارمزد دیده نشد")
+                        if (current && observation.status == "observed" && (observation.screenPct ?: 0.0) > 0 && (observation.screenPct ?: 0.0) < thresholdRate * 100) Text("کمتر از آستانه پژوهشی سرور", color = Caution)
                         Text("معاملهٔ فرضی ثبت نشده${observation?.sampledAt?.let { " · آخرین نمونه: ${formatFundTime(it)}" } ?: ""}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
@@ -520,9 +509,9 @@ private fun buildVenuePrices(
         val bid = liveQuote?.bidToman ?: sellSignal?.sellPrice
         val last = position?.lastPriceToman
         val quoteAge = liveQuote?.sampledAt?.let { runCatching { Duration.between(Instant.parse(it), Instant.now()).seconds }.getOrNull() }
-        val quoteCurrent = quoteAge != null && quoteAge in 0..120 && liveQuote?.let {
+        val quoteCurrent = quoteAge != null && quoteAge in 0..120 && liveQuote.let {
             it.askToman == null || it.bidToman == null || it.askToman >= it.bidToman
-        } == true
+        }
         VenuePriceItem(
             id = id,
             name = page.venues.firstOrNull { it.first == id }?.second ?: liveQuote?.displayName ?: fallbackName,
@@ -531,7 +520,7 @@ private fun buildVenuePrices(
             last = last,
             status = when {
                 liveQuote != null && !quoteCurrent -> "قدیمی یا نامعتبر"
-                ask != null && bid != null -> if (quoteCurrent && liveQuote?.executableDepth == true) "دوطرفه با عمق اجرا" else "دوطرفه؛ عمق اجرا تأیید نشده"
+                ask != null && bid != null -> if (quoteCurrent && liveQuote.executableDepth == true) "دوطرفه با عمق اجرا" else "دوطرفه؛ عمق اجرا تأیید نشده"
                 ask != null || bid != null || last != null -> "آخرین گزارش پایش سرور"
                 else -> "قیمت زنده در دسترس نیست"
             },
@@ -560,7 +549,7 @@ private fun KpiDashboard(page: AssetPage, signals: List<DisplaySignal>, position
     val completedCycles = trades.distinctBy { it.id }.groupBy { it.signalId }.values.mapNotNull { cycle ->
         val buys = cycle.filter { it.side == "buy" }
         val sells = cycle.filter { it.side == "sell" }
-        val valid = cycle.all { it.quantity.isFinite() && it.quantity > 0 && it.totalToman.isFinite() && it.totalToman >= 0 }
+        val valid = cycle.all { tradeSide(it.side) != TradeSide.UNKNOWN && it.quantity.isFinite() && it.quantity > 0 && it.totalToman.isFinite() && it.totalToman >= 0 }
         if (!valid || buys.isEmpty() || sells.isEmpty() || kotlin.math.abs(buys.sumOf { it.quantity } - sells.sumOf { it.quantity }) > 1e-8) null
         else cycle.maxOf { it.occurredAt } to (sells.sumOf { it.totalToman } - buys.sumOf { it.totalToman })
     }.sortedBy { it.first }
@@ -832,18 +821,46 @@ private fun OpportunityBreakdown(signal: DisplaySignal, color: Color) {
 @Composable private fun RouteBox(label:String,venue:String,price:Double,color:Color,modifier:Modifier){Column(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(label,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(venue,fontWeight=FontWeight.Bold);Text(money(price),fontSize=12.sp,color=color)}}
 
 @Composable private fun PaperTradeCard(page:AssetPage, trades:List<DisplayTrade>, venueName:(String)->String){
-    val latestGroup=trades.groupBy { it.signalId }.values.maxByOrNull { group -> group.maxOf { it.occurredAt } }
-    val buy=latestGroup?.firstOrNull { it.side=="buy" }
-    val sell=latestGroup?.firstOrNull { it.side=="sell" }
-    val completed=buy!=null&&sell!=null
-    Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
-        Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("معامله فرضی سرور",color=page.color,fontSize=12.sp);Text(when{latestGroup==null->"هنوز سفارشی ثبت نشده";completed->"چرخه خرید و فروش بسته شد";buy!=null->"خرید ثبت شد؛ فروش هنوز باز است";else->"فروش ثبت شد؛ خرید متناظر موجود نیست"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)};Icon(Icons.Rounded.Wallet,null,tint=page.color)}
-            if(latestGroup==null) Text("سرور فقط پس از عبور سود خالص از آستانه و کافی بودن موجودی، سفارش فرضی را در دفتر ثبت می‌کند.",color=MaterialTheme.colorScheme.onSurfaceVariant,lineHeight=24.sp) else {
-                Text("${buy?.let { venueName(it.venueId) } ?: "—"} ↔ ${sell?.let { venueName(it.venueId) } ?: "در انتظار فروش"}",fontWeight=FontWeight.Bold)
-                val leg=buy?:sell!!
-                Text(if(completed)"${formatter.format(buy!!.quantity)} ${buy.unit} خرید و فروش فرضی شد." else "${formatter.format(leg.quantity)} ${leg.unit} ${if(leg.side=="buy")"خرید" else "فروش"} ثبت شده؛ تا بسته‌شدن سمت مقابل سود تحقق‌یافته نداریم.",color=MaterialTheme.colorScheme.onSurfaceVariant,lineHeight=22.sp)
-                if(completed) Text(money(sell!!.totalToman-buy!!.totalToman),color=Positive,fontWeight=FontWeight.Black)
+    val summary = latestTradeSummary(trades)
+    val title = when (summary) {
+        TradeSummary.Empty -> "هنوز سفارشی ثبت نشده"
+        TradeSummary.UnknownSide -> "جهت معامله مشخص نیست"
+        is TradeSummary.Known -> when {
+            summary.buy == null -> "فروش ثبت شد؛ خرید متناظر موجود نیست"
+            summary.sell == null -> "خرید ثبت شد؛ فروش هنوز باز است"
+            else -> "چرخه خرید و فروش بسته شد"
+        }
+    }
+    Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("معامله فرضی سرور", color = page.color, fontSize = 12.sp)
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
+                Icon(Icons.Rounded.Wallet, null, tint = page.color)
+            }
+            when (summary) {
+                TradeSummary.Empty -> Text(
+                    "سرور فقط پس از عبور سود خالص از آستانه و کافی بودن موجودی، سفارش فرضی را در دفتر ثبت می‌کند.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 24.sp,
+                )
+                TradeSummary.UnknownSide -> Text(
+                    "نوع یکی از سفارش‌ها مشخص نیست. سود این چرخه نمایش داده نمی‌شود.",
+                    color = Caution, lineHeight = 24.sp,
+                )
+                is TradeSummary.Known -> {
+                    val (buy, sell) = summary
+                    Text("${buy?.let { venueName(it.venueId) } ?: "—"} ↔ ${sell?.let { venueName(it.venueId) } ?: "در انتظار فروش"}", fontWeight = FontWeight.Bold)
+                    if (buy != null && sell != null) {
+                        Text("${formatter.format(buy.quantity)} ${buy.unit} خرید و فروش فرضی شد.", color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 22.sp)
+                        val net = sell.totalToman - buy.totalToman
+                        Text(money(net), color = if (net < 0) Negative else Positive, fontWeight = FontWeight.Black)
+                    } else {
+                        val leg = buy ?: sell ?: return@Column
+                        Text("${formatter.format(leg.quantity)} ${leg.unit} ${tradeSide(leg.side).label} ثبت شده؛ تا بسته‌شدن سمت مقابل سود تحقق‌یافته نداریم.", color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 22.sp)
+                    }
+                }
             }
         }
     }
@@ -851,7 +868,29 @@ private fun OpportunityBreakdown(signal: DisplaySignal, color: Color) {
 
 @Composable private fun TabButton(label:String,selected:Boolean,color:Color,modifier:Modifier,onClick:()->Unit){Surface(modifier=modifier.semantics { contentDescription = label; this.selected = selected }.clickable(onClick=onClick),shape=RoundedCornerShape(11.dp),color=if(selected)color.copy(alpha=.18f) else Color.Transparent){Text(label,modifier=Modifier.padding(vertical=11.dp),textAlign=TextAlign.Center,color=if(selected)color else MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal)}}
 @Composable private fun HistorySignalRow(signal:DisplaySignal,venueName:(String)->String,color:Color){Card(shape=RoundedCornerShape(17.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)){Box(Modifier.size(9.dp).clip(CircleShape).background(if(signal.decision=="accepted")Positive else Caution));Column(Modifier.weight(1f)){Text("${venueName(signal.buyVenueId)} ← ${venueName(signal.sellVenueId)}",fontWeight=FontWeight.Bold);Text(signal.sampledAt,fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Column(horizontalAlignment=Alignment.End){Text(money(signal.netProfit),color=Positive,fontWeight=FontWeight.Bold);Text(if(signal.executionStatus=="buy-and-sell")"اجرا در دفتر" else "سیگنال مثبت",fontSize=11.sp,color=color)}}}}
-@Composable private fun HistoryTradeRow(venueId:String,side:String,quantity:Double,unit:String,total:Double,time:String,venueName:(String)->String){Card(shape=RoundedCornerShape(17.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)){Surface(color=(if(side=="buy")Positive else Negative).copy(alpha=.14f),shape=RoundedCornerShape(9.dp)){Text(if(side=="buy")"خرید" else "فروش",color=if(side=="buy")Positive else Negative,modifier=Modifier.padding(8.dp),fontSize=11.sp)};Column(Modifier.weight(1f)){Text(venueName(venueId),fontWeight=FontWeight.Bold);Text(time,fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Column(horizontalAlignment=Alignment.End){Text("${formatter.format(quantity)} $unit",fontWeight=FontWeight.Bold);Text(money(total),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}}
+@Composable private fun HistoryTradeRow(venueId:String,side:String,quantity:Double,unit:String,total:Double,time:String,venueName:(String)->String) {
+    val direction = tradeSide(side)
+    val tone = when (direction) {
+        TradeSide.BUY -> Positive
+        TradeSide.SELL -> Negative
+        TradeSide.UNKNOWN -> Caution
+    }
+    Card(shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            Surface(color = tone.copy(alpha = .14f), shape = RoundedCornerShape(9.dp)) {
+                Text(direction.label, color = tone, modifier = Modifier.padding(8.dp), fontSize = 11.sp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(venueName(venueId), fontWeight = FontWeight.Bold)
+                Text(time, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("${formatter.format(quantity)} $unit", fontWeight = FontWeight.Bold)
+                Text(money(total), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
 @Composable private fun PositionRow(venueId:String,toman:Double,asset:Double,unit:String,venueName:(String)->String){Card(shape=RoundedCornerShape(17.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(venueName(venueId),fontWeight=FontWeight.Bold);Text("دارایی سرور",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Column(horizontalAlignment=Alignment.End){Text("${formatter.format(asset)} $unit",fontWeight=FontWeight.Bold);Text(money(toman),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}}
 
 @Composable private fun EmptyContent(page:AssetPage){Column(Modifier.fillMaxWidth().padding(vertical=34.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){Icon(Icons.Rounded.CloudOff,null,tint=page.color,modifier=Modifier.size(38.dp));Text(if(page==AssetPage.SILVER||page==AssetPage.COPPER)"خوراک دوطرفه معتبر لازم است" else "فرصت قابل‌قبولی ثبت نشده",fontWeight=FontWeight.Bold);Text("تا اتصال منبع معتبر، قیمت یا سود ساختگی نمایش داده نمی‌شود.",textAlign=TextAlign.Center,color=MaterialTheme.colorScheme.onSurfaceVariant,lineHeight=22.sp)}}
