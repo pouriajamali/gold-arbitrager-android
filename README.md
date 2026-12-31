@@ -1,67 +1,58 @@
-# رصد (RASAD) — Android
+# RASAD for Android
 
-توسعه و نگهداری [Pouria Jamali](https://github.com/pouriajamali) · [حقوق استفاده](RIGHTS.md) · [مشارکت](CONTRIBUTING.md) · [گزارش امنیتی](SECURITY.md)
+RASAD is a Persian, right-to-left dashboard for researchers reviewing arbitrage signals in gold, silver, copper, and USDT. It displays server reports and paper trades. A separate screen shows relative-value research for 13 gold ETF pairs. The Android app does not submit real orders.
 
-کلاینت بومی Android برای مشاهده سیگنال و معاملات فرضی آربیتراژ چهار بازار طلا، نقره، مس و تتر. اپ فقط گزارش مشترک سرور را نمایش می‌دهد و هیچ سفارش واقعی به صرافی یا فروشگاه ارسال نمی‌کند.
+Developed and maintained by [Pouria Jamali](https://github.com/pouriajamali). [Rights and reuse](RIGHTS.md) · [Contributing](CONTRIBUTING.md) · [Report a security issue privately](SECURITY.md)
 
-**مسیر نمایش گزارش**
+## Version 0.20.8
+
+The selected market survives screen rotation. On return to the foreground, the app refreshes the report and rechecks visible timestamps. A retained price is marked stale or invalid after the feed becomes unavailable or the quote exceeds its freshness window. Where a quote has no usable observation time, the app shows that uncertainty. An unrecognized paper-trade side remains explicitly unknown in the summary and history.
 
 ```mermaid
 flowchart LR
-    A["گزارش سرور"] --> B["بررسی زمان رویداد"] --> C["نمایش سیگنال"] --> D["معاملهٔ فرضی"]
+    Report["Market report"] --> Quote["Check quote time and feed status"]
+    Quote --> Current["Current quote"]
+    Quote --> Last["Retained quote with a stale label"]
+    Report --> Side["Read paper-trade side"]
+    Side --> Known["Show buy or sell"]
+    Side --> Unknown["Show unknown direction"]
 ```
 
-## نسخه 0.20.7
+[Download the 0.20.8 source and SHA-256 checksum](https://github.com/pouriajamali/gold-arbitrager-android/releases/tag/android-v0.20.8). The release contains source. The Android build produced by the quickstart is a local debug APK.
 
-قرارداد v13؛ صفحهٔ تتر دلیل رد نامزدهای آخرین پایش و هشدار زمان رویدادِ تأییدنشده را نشان می‌دهد. چرخه‌های قبلی فقط دفتر فرضی‌اند، نه سود واقعی. کد مسدودی جدید `unverified-source-time` برای سیگنال‌های مثبت زیر قفل اجرای فرضی توضیح داده می‌شود. تغییر API افزایشی است؛ سفارش واقعی همچنان وجود ندارد.
+## Quickstart
 
-## تغییرات نسخه 0.20.6
+Install a JDK 17 or later compatible with Gradle 9.6, Android SDK Platform 36, and Build Tools 36.0.0. The Android minimum is API 26. Set `JAVA_HOME` and `ANDROID_HOME`. With the pinned Gradle distribution and dependencies already cached, run these PowerShell commands from a fresh checkout.
 
-آستانه مستقل پنج صفحه از سرور خوانده می‌شود؛ اعمال فقط با توکن موجود مدیر root، بدون افزودن مسیر ورود جدید. پیش‌فرض چهار بازار ۰٫۵٪ و صندوق‌ها ۰٪؛ صندوق‌ها پژوهشی و نه قابل اجرا هستند. تنظیم ظاهری محلی است اما آستانهٔ محلی یا آفلاین موتور را تغییر نمی‌دهد. NAV نمایشی حذف و قیمت‌های عمودی حفظ شده‌اند؛ هزینه و تاریخچه گذشته بازنویسی نمی‌شود. تست واحد/ساخت جای آزمون بصری روی دستگاه نیست؛ دستگاه/شبیه‌ساز متصل در محیط فعلی موجود نیست.
-
-قرارداد v12؛ سود/زیان با علامت واقعی، تجمیع تمام fillها فقط برای حجم برابر دو پایه، حذف رکورد تکراری و هشدار موجودی بدون قیمت. APK انتشار، نسخه آزمایشی debug-signed است و سفارش واقعی ندارد.
-
-### تب پژوهشی جفت‌صندوق‌ها
-
-منوی جداگانهٔ ۱۳ جفت صندوق طلا همان گزارش `GET /api/fund-pairs` سرور را نمایش می‌دهد. قیمت هر واحد، تازگی دفتر سفارش و علت مسدودی نمایش داده می‌شود. اختلاف نسبی میان صندوق‌های متفاوت، سود یا معامله نیست؛ مبنای مقایسه فقط در API محفوظ است.
-
-- برند و نشان رادار چهارگرهی رصد
-- منوی همبرگری به‌جای ناوبری شلوغ قبلی
-- صفحه مستقل و رنگ ویژه برای طلا، نقره، مس و تتر
-- نمایش سیگنال آخر، سود خالص و معامله فرضی انجام‌شده در سرور
-- تاریخچهٔ جداگانهٔ سیگنال‌های مثبت، سفارش‌های فرضی و موجودی هر پلتفرم
-- حذف کامل ورود، ثبت‌نام و خروج از رابط اپ
-- دفتر تتر با ۱۰۰ میلیون تومان و ۲۰۰ USDT اولیه برای هر صرافی
-- حفظ قفل اثر انگشت و انتخاب حالت سیستم/روشن/تیره
-- سه بستهٔ ظاهری گرافیت، شفق و کاغذ با ذخیره ترجیح در DataStore
-- فهرست جمع‌وجور قیمت‌های معتبر برای طلا، نقره، مس و تتر؛ منابع بدون قیمت در بخش بازشوندهٔ جدا نمایش داده می‌شوند
-- پوشش ۵۵ منبع طلا، ۷ منبع نقره، ۷ منبع مس و ۱۹ منبع تتر؛ «نقره‌سی» و «مس‌چی» تا زمان تکمیل فید فقط پژوهشی‌اند
-- وضعیت دریافت داده با معنای یکسان در Core، PWA، Android و iOS: در حال دریافت، فعال، ناقص، قدیمی یا قطع
-- کارت مرجع TGJU در هر بازار با برچسب روشن «غیرقابل معامله»
-- تنظیم آستانهٔ معاملهٔ فرضی، روشنایی و اندازهٔ نوشته در منوی تنظیمات
-- انتخاب و ذخیرهٔ قلم رابط از میان پیش‌فرض سیستم، وزیرمتن، استعداد و ساحل با fallback امن دستگاه
-- tooltip و توضیح دسترس‌پذیر برای کنترل‌های آیکنی و حالت‌های انتخاب‌شده
-- سیگنال فقط برای سود خالص مثبت نمایش داده می‌شود؛ آستانهٔ قابل تنظیم فقط اجرای سفارش فرضی را کنترل می‌کند
-- هفت KPI مدیریتی سرور در نوار افقی جمع‌وجور هر بازار
-- جزئیات بازشونده مسیر کامل فرصت با تفکیک درصدی هزینه، اسلیپیج، سود و پنج مرحله وضعیت معامله
-- رفع وضعیت قدیمی کاذب و افزودن بازگشت سریع به ابتدای همه صفحه‌ها و تنظیمات
-- همگامی قرارداد v12، سایزبندی پویای سرور و تفکیک سود محاسبه‌شده از سود تحقق‌یافته
-- سود/زیان بسته‌شده با علامت واقعی؛ چرخه ناقص در سود منظور نمی‌شود
-
-## دریافت
-
-- [دریافت نسخه آزمایشی 0.20.7](https://github.com/pouriajamali/gold-arbitrager-android/releases/tag/android-v0.20.7)؛ APK debug-signed همراه checksum. امضای CI ممکن است با نصب debug محلی متفاوت باشد؛ بدون تأیید امضا، حذف اپ قبلی توصیه نمی‌شود.
-
-## نسخه PWA
-
-[اجرای PWA](https://zargard-pwa.ihamedcs.chatgpt.site)
-
-## ساخت
-
-```bash
-./gradlew testDebugUnitTest assembleDebug
+```powershell
+.\gradlew.bat --offline testDebugUnitTest assembleDebug
+node scripts/verify-distribution-contract.mjs
 ```
 
-خروجی آزمایشی در `app/build/outputs/apk/debug/app-debug.apk` ساخته می‌شود. داده‌ها از سرور خوانده می‌شوند و با پاک‌کردن اپ از بین نمی‌روند.
+On Linux or macOS use `./gradlew` in place of `.\gradlew.bat`. Exit code 0 means the requested checks succeeded. The local APK is at `app/build/outputs/apk/debug/app-debug.apk`. The JUnit report is at `app/build/test-results/testDebugUnitTest/`. Node.js is needed only for the distribution check.
 
-اجرای GitHub Actions غیرفعال است. سوابق قبلی مربوط به همان نسخه‌های قبلی هستند.
+### Run the synthetic lifecycle check
+
+Start a disposable Android emulator with a dedicated ADB server and no network access. The sample uses ADB server port 5051, serial `emulator-5568`, and AVD name `RasadWave23`. Use your own isolated values where they differ. The fixture runs with airplane mode enabled and without the app's Internet permission.
+
+```powershell
+python scripts/offline-lifecycle.py prepare .git/delivery/offline-fixture
+Push-Location .git/delivery/offline-fixture
+.\gradlew.bat --offline assembleDebug
+Pop-Location
+python scripts/offline-lifecycle.py verify --port 5051 --serial emulator-5568 --avd RasadWave23 --apk .git/delivery/offline-fixture/app/build/outputs/apk/debug/app-debug.apk --result .git/delivery/lifecycle.json
+```
+
+The fixture supplies one synthetic two-sided USDT quote and one paper trade with an unknown side. It then simulates a feed outage. The check observes the stale label, rotates to landscape, backgrounds and resumes the app, checks the direction label again, and verifies the process survived. Exit code 0 produces JSON. [Recorded local results](docs/offline-lifecycle-result.json).
+
+## Upgrade from 0.20.7
+
+Build the new source with version code 38. An existing Android installation can be updated in place only when both builds use the same signing certificate. Keep the source-build fixture on a separate emulator. The report contract remains v13 and the server continues to own the paper history and threshold policy.
+
+Version 0.20.7 introduced the USDT rejection diagnostics and the warning for unverified event time. Version 0.20.6 added independent server thresholds for the four markets and the research screen. The defaults are 0.5% for each market and 0% for fund research. Threshold changes require the existing server administrator permission. Theme, type size, and fingerprint lock are local preferences.
+
+RASAD displays server calculations, reference prices, history, and inventory. Gold ETF prices are shown in rials per unit. Price labels and paper results describe the report the app received. The local checks cover synthetic data and emulator behavior. Live feeds, account behavior, fills, profitability, and personal devices are outside that test coverage.
+
+## Feedback
+
+Use [GitHub Issues](https://github.com/pouriajamali/gold-arbitrager-android/issues) for reproducible problems with synthetic data. Include the app version, Android version, market, and expected result. [Private security reports](https://github.com/pouriajamali/gold-arbitrager-android/security/advisories/new).

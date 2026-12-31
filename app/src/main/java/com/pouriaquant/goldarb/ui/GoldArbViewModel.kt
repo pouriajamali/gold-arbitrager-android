@@ -14,6 +14,7 @@ import com.pouriaquant.goldarb.data.MarketRepository
 import com.pouriaquant.goldarb.data.Opportunity
 import com.pouriaquant.goldarb.data.PortfolioSummary
 import com.pouriaquant.goldarb.data.PublicFeedMarketRepository
+import com.pouriaquant.goldarb.data.QuoteQuality
 import com.pouriaquant.goldarb.data.ServerOpportunityRun
 import com.pouriaquant.goldarb.data.StrategyCalculationRun
 import com.pouriaquant.goldarb.data.InventoryTrade
@@ -26,13 +27,16 @@ import com.pouriaquant.goldarb.data.AssetVenueQuote
 import com.pouriaquant.goldarb.data.ReferencePrice
 import com.pouriaquant.goldarb.data.FundPairReport
 import com.pouriaquant.goldarb.security.AppPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class GoldArbUiState(
     val isLoading: Boolean = true,
     val quotes: List<MarketQuote> = emptyList(),
+    val lastGoldQuotes: Map<String, MarketQuote> = emptyMap(),
     val opportunities: List<Opportunity> = emptyList(),
     val receivedAt: String? = null,
     val failedVenueNames: List<String> = emptyList(),
@@ -52,6 +56,7 @@ data class GoldArbUiState(
     val assetPositions: List<AssetPosition> = emptyList(),
     val assetHeartbeats: List<AssetHeartbeat> = emptyList(),
     val assetVenueQuotes: List<AssetVenueQuote> = emptyList(),
+    val assetFeedAvailable: Boolean = false,
     val referencePrices: List<ReferencePrice> = emptyList(),
     val fundPairs: FundPairReport? = null,
     val account: AccountUser? = null,
@@ -63,6 +68,7 @@ class GoldArbViewModel @JvmOverloads constructor(
     private val repository: MarketRepository = PublicFeedMarketRepository(),
 ) : AndroidViewModel(application) {
     private val preferences = AppPreferences(application)
+    private var refreshJob: Job? = null
     var state by mutableStateOf(GoldArbUiState())
         private set
 
@@ -74,13 +80,12 @@ class GoldArbViewModel @JvmOverloads constructor(
                 state = state.copy(account = account)
             }
         }
-        refresh()
     }
 
     fun refresh() {
-        if (state.isLoading && state.quotes.isNotEmpty()) return
+        if (refreshJob?.isActive == true) return
         state = state.copy(isLoading = true, errorMessage = null)
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) { repository.refresh() }
             }.onSuccess { snapshot ->
@@ -92,6 +97,8 @@ class GoldArbViewModel @JvmOverloads constructor(
                 state = state.copy(
                     isLoading = false,
                     quotes = snapshot.quotes,
+                    lastGoldQuotes = state.lastGoldQuotes + snapshot.quotes
+                        .filter { it.quality != QuoteQuality.UNAVAILABLE }.associateBy { it.venueId },
                     opportunities = ArbitrageCalculator.evaluate(
                         snapshot.quotes,
                         state.quantityGram,
@@ -108,10 +115,11 @@ class GoldArbViewModel @JvmOverloads constructor(
                     calculationRuns = snapshot.calculationRuns,
                     trades = strategyState?.trades ?: state.trades,
                     assetSignals = snapshot.assetSignals,
-                    assetTrades = snapshot.assetTrades,
+                    assetTrades = if (snapshot.assetFeedAvailable) snapshot.assetTrades else state.assetTrades,
                     assetPositions = snapshot.assetPositions,
                     assetHeartbeats = snapshot.assetHeartbeats,
-                    assetVenueQuotes = snapshot.assetVenueQuotes,
+                    assetVenueQuotes = if (snapshot.assetFeedAvailable) snapshot.assetVenueQuotes else state.assetVenueQuotes,
+                    assetFeedAvailable = snapshot.assetFeedAvailable,
                     referencePrices = snapshot.referencePrices,
                     fundPairs = snapshot.fundPairs,
                     policy = policy,
@@ -119,7 +127,15 @@ class GoldArbViewModel @JvmOverloads constructor(
                     errorMessage = if (snapshot.quotes.isEmpty()) "هنوز قیمتی دریافت نشده است" else null,
                 )
             }.onFailure {
-                state = state.copy(isLoading = false, errorMessage = "دریافت قیمت‌های تازه ناموفق بود")
+                if (it is CancellationException) throw it
+                state = state.copy(
+                    isLoading = false,
+                    quotes = emptyList(),
+                    opportunities = emptyList(),
+                    serverConnected = false,
+                    assetFeedAvailable = false,
+                    errorMessage = "دریافت قیمت‌های تازه ناموفق بود",
+                )
             }
         }
     }

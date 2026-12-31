@@ -61,6 +61,7 @@ class PublicFeedMarketRepository : MarketRepository {
             referencePrices = liveReferences + assetSnapshot?.references.orEmpty()
                 .filterNot { it.asset in liveReferenceAssets },
             fundPairs = fundResult.getOrNull(),
+            assetFeedAvailable = assetResult.isSuccess,
         )
     }
 

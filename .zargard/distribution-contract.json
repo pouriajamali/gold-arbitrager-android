@@ -49,7 +49,7 @@
   },
   "distribution": {
     "coreVersion": "1.4.8",
-    "androidVersion": "0.20.7",
+    "androidVersion": "0.20.8",
     "pwaVersion": "1.4.8",
     "iosVersion": "0.3.7"
   },

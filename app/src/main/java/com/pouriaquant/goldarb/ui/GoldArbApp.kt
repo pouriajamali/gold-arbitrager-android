@@ -75,6 +75,7 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -83,6 +84,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -198,7 +204,18 @@ fun GoldArbApp(
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var page by remember { mutableStateOf(AssetPage.GOLD) }
+    var page by rememberSaveable { mutableStateOf(AssetPage.GOLD) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(lifecycle, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.refresh()
+            while (true) {
+                now = Instant.now()
+                delay(1_000)
+            }
+        }
+    }
     val state = viewModel.state
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         ModalNavigationDrawer(
@@ -268,6 +285,7 @@ fun GoldArbApp(
                         },
                         actions = {
                             StatusPill(
+                                now = now,
                                 connected = if (page == AssetPage.FUND_PAIRS) state.fundPairs != null else state.serverConnected,
                                 loading = state.isLoading,
                                 reportUpdatedAt = state.receivedAt,
@@ -308,19 +326,19 @@ fun GoldArbApp(
                     onFontFamilyChanged = onFontFamilyChanged,
                     onMinimumProfitPercentChanged = viewModel::setMinimumProfitPercent,
                 )
-                else if (page == AssetPage.FUND_PAIRS) FundPairsPage(state.fundPairs, padding, state.marketThresholds["fund-pairs"] ?: 0.0)
-                else AssetMarketPage(page, state, padding)
+                else if (page == AssetPage.FUND_PAIRS) FundPairsPage(state.fundPairs, padding, state.marketThresholds["fund-pairs"] ?: 0.0, now)
+                else AssetMarketPage(page, state, padding, now)
             }
         }
     }
 }
 
 @Composable
-private fun FundPairsPage(report: FundPairReport?, padding: PaddingValues, thresholdRate: Double) {
+private fun FundPairsPage(report: FundPairReport?, padding: PaddingValues, thresholdRate: Double, now: Instant) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val checkedAt = report?.checkedAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
-    val fresh = checkedAt != null && Duration.between(checkedAt, Instant.now()).toMinutes() in 0..19
+    val fresh = checkedAt != null && observationIsCurrent(checkedAt, now, Duration.ofMinutes(20))
     val quotes = report?.quotes?.associateBy { it.symbol }.orEmpty()
     Box(Modifier.fillMaxSize().padding(padding)) {
         LazyColumn(state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -338,7 +356,7 @@ private fun FundPairsPage(report: FundPairReport?, padding: PaddingValues, thres
             if (report != null) items(report.pairs, key = { it.id }) { pair ->
                 val observation = pair.latest
                 val sampledAt = observation?.sampledAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
-                val current = fresh && sampledAt != null && Duration.between(sampledAt, Instant.now()).toMinutes() in 0..19
+                val current = fresh && sampledAt != null && observationIsCurrent(sampledAt, now, Duration.ofMinutes(20))
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("اولویت ${pair.rank} · ${pair.a} ↔ ${pair.b}", fontWeight = FontWeight.Bold)
@@ -346,7 +364,7 @@ private fun FundPairsPage(report: FundPairReport?, padding: PaddingValues, thres
                             val quote = quotes[symbol]
                             val bookAt = quote?.observedAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
                             val quoteFresh = fresh && quote?.marketOpen == true && bookAt != null &&
-                                Duration.between(bookAt, Instant.now()).seconds in 0..120
+                                observationIsCurrent(bookAt, now, Duration.ofSeconds(120))
                             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(symbol, fontWeight = FontWeight.Bold)
                                 Text("قیمت خرید هر واحد (ریال)", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -380,7 +398,7 @@ private fun FundPairsPage(report: FundPairReport?, padding: PaddingValues, thres
 }
 
 @Composable
-private fun AssetMarketPage(page: AssetPage, state: GoldArbUiState, padding: PaddingValues) {
+private fun AssetMarketPage(page: AssetPage, state: GoldArbUiState, padding: PaddingValues, now: Instant) {
     var historyTab by remember(page) { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -402,7 +420,7 @@ private fun AssetMarketPage(page: AssetPage, state: GoldArbUiState, padding: Pad
     } else positions.map {
         KpiPosition(it.initialTomanBalance, it.initialAssetBalance, it.tomanBalance, it.assetBalance, it.lastPriceToman)
     }
-    val priceItems = buildVenuePrices(page, state, allSignals, positions)
+    val priceItems = buildVenuePrices(page, state, allSignals, positions, now)
     val referencePrice = state.referencePrices.firstOrNull { it.asset == page.key }
     val usdReference = state.referencePrices.firstOrNull { it.asset == "usd" }
     val best = signals.firstOrNull()
@@ -468,20 +486,25 @@ private fun buildVenuePrices(
     state: GoldArbUiState,
     signals: List<DisplaySignal>,
     positions: List<AssetPosition>,
+    now: Instant,
 ): List<VenuePriceItem> {
     if (page == AssetPage.GOLD) {
         val quoteById = state.quotes.associateBy { it.venueId }
         val catalog = MarketCatalog.entries.map { it.id to it.name }
-        val dynamic = state.quotes.map { it.venueId to it.venueName }
+        val dynamic = (state.quotes + state.lastGoldQuotes.values).map { it.venueId to it.venueName }
         return (catalog + dynamic).distinctBy { it.first }.map { (id, name) ->
-            val quote = quoteById[id]
+            val current = quoteById[id]?.takeUnless { it.quality == QuoteQuality.UNAVAILABLE }
+            val quote = current ?: state.lastGoldQuotes[id] ?: quoteById[id]
+            val hasPrice = quote != null && (quote.askTomanPerGram != null ||
+                quote.bidTomanPerGram != null || quote.referenceTomanPerGram != null)
+            val stale = hasPrice && (current == null || !quoteIsCurrent(current.sourceTimestamp, now))
             VenuePriceItem(
                 id = id,
                 name = name,
                 ask = quote?.askTomanPerGram,
                 bid = quote?.bidTomanPerGram,
                 last = quote?.referenceTomanPerGram,
-                status = quote?.qualityLabel ?: "قیمت زنده در دسترس نیست",
+                status = if (stale) "قدیمی یا نامعتبر" else quote?.qualityLabel ?: "قیمت زنده در دسترس نیست",
                 source = quote?.sourceLabel ?: "در صف اتصال",
                 isReference = id == page.referenceId || quote?.quality == QuoteQuality.REFERENCE_ONLY,
             )
@@ -508,8 +531,7 @@ private fun buildVenuePrices(
         val ask = liveQuote?.askToman ?: buySignal?.buyPrice
         val bid = liveQuote?.bidToman ?: sellSignal?.sellPrice
         val last = position?.lastPriceToman
-        val quoteAge = liveQuote?.sampledAt?.let { runCatching { Duration.between(Instant.parse(it), Instant.now()).seconds }.getOrNull() }
-        val quoteCurrent = quoteAge != null && quoteAge in 0..120 && liveQuote.let {
+        val quoteCurrent = state.assetFeedAvailable && liveQuote != null && quoteIsCurrent(liveQuote.sampledAt, now) && liveQuote.let {
             it.askToman == null || it.bidToman == null || it.askToman >= it.bidToman
         }
         VenuePriceItem(
@@ -520,7 +542,7 @@ private fun buildVenuePrices(
             last = last,
             status = when {
                 liveQuote != null && !quoteCurrent -> "قدیمی یا نامعتبر"
-                ask != null && bid != null -> if (quoteCurrent && liveQuote.executableDepth == true) "دوطرفه با عمق اجرا" else "دوطرفه؛ عمق اجرا تأیید نشده"
+                ask != null && bid != null -> if (quoteCurrent && liveQuote.executableDepth) "دوطرفه با عمق اجرا" else "دوطرفه؛ عمق اجرا تأیید نشده"
                 ask != null || bid != null || last != null -> "آخرین گزارش پایش سرور"
                 else -> "قیمت زنده در دسترس نیست"
             },
@@ -657,7 +679,7 @@ private fun VenuePriceList(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("قیمت همه پلتفرم‌ها", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
                 Text(
-                    "${formatter.format(priced.size)} قیمت معتبر از ${formatter.format(platformPrices.size)} منبع ${page.label}",
+                    "${formatter.format(priced.size)} قیمت ثبت‌شده از ${formatter.format(platformPrices.size)} منبع ${page.label}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                 )
@@ -1086,15 +1108,9 @@ private fun LabeledIconButton(label: String, onClick: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun StatusPill(connected: Boolean, loading: Boolean, reportUpdatedAt: String?, updatedAt: String?) {
-    val fresh = updatedAt?.let { value ->
-        runCatching { Duration.between(Instant.parse(value), Instant.now()).abs() < Duration.ofMinutes(12) }
-            .getOrDefault(false)
-    } ?: false
-    val reportFresh = reportUpdatedAt?.let { value ->
-        runCatching { Duration.between(Instant.parse(value), Instant.now()).abs() < Duration.ofMinutes(3) }
-            .getOrDefault(false)
-    } ?: false
+private fun StatusPill(connected: Boolean, loading: Boolean, reportUpdatedAt: String?, updatedAt: String?, now: Instant) {
+    val fresh = observationIsCurrent(parseObservationTime(updatedAt), now, Duration.ofMinutes(12))
+    val reportFresh = observationIsCurrent(parseObservationTime(reportUpdatedAt), now, Duration.ofMinutes(3))
     val (label, color) = when {
         loading -> "در حال دریافت" to Caution
         !connected -> "قطع ارتباط" to Negative

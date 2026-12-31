@@ -90,6 +90,7 @@ data class MarketSnapshot(
     val assetVenueQuotes: List<AssetVenueQuote> = emptyList(),
     val referencePrices: List<ReferencePrice> = emptyList(),
     val fundPairs: FundPairReport? = null,
+    val assetFeedAvailable: Boolean = true,
 )
 
 data class FundPairReport(

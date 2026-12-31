@@ -1,0 +1,24 @@
+{
+  "version": "0.20.8",
+  "api": 31,
+  "synthetic": true,
+  "internetPermission": false,
+  "airplaneMode": true,
+  "checks": {
+    "initialQuoteDisplayed": true,
+    "outageMarkedPriorQuoteStale": true,
+    "rotatedToLandscape": true,
+    "retainedSelectedMarket": true,
+    "backgroundAndResume": true,
+    "unknownSideStayedUnknown": true,
+    "sameProcessWithoutCrash": true
+  },
+  "unitTests": {
+    "tests": 13,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "gradle": "9.6.0",
+  "expected": "Retain the displayed quote with a stale label during an outage, preserve the selected market and the unknown side, and survive rotation and return to the foreground."
+}
